@@ -83,7 +83,7 @@ class LockfileCoverageTest(unittest.TestCase):
             config_dir = config_home / SERVICE_NAME
             config_dir.mkdir(parents=True)
             (config_dir / "environment").write_text(
-                f"PROJECT_ROOT={projects}\nSECURITY_PROJECT_MAX_DEPTH=2\n",
+                f"SECURITY_SCAN_ROOT={projects}\nSECURITY_SCAN_IGNORE=\nSECURITY_SCAN_MAX_DEPTH=2\n",
                 encoding="utf-8",
             )
             with (
@@ -114,6 +114,43 @@ class LockfileCoverageTest(unittest.TestCase):
         self.assertFalse(any(item.name == "local" for item in dependencies.values()))
         self.assertTrue(any("yarn.lock" in warning for warning in warnings))
         self.assertTrue(any("Pipfile.lock" in warning for warning in warnings))
+
+    def load(self, root: Path, environment: str, platform: str = "linux"):
+        config_dir = root / "config" / SERVICE_NAME
+        config_dir.mkdir(parents=True)
+        (config_dir / "environment").write_text(environment, encoding="utf-8")
+        with (
+            patch.dict(os.environ, {"XDG_CONFIG_HOME": str(root / "config")}, clear=True),
+            patch.object(Path, "home", return_value=root / "home"),
+            patch("config.sys.platform", platform),
+        ):
+            return collect_dependencies(load_config())
+
+    def write_lock(self, directory: Path, name: str) -> None:
+        directory.mkdir(parents=True)
+        (directory / "package-lock.json").write_text(
+            json.dumps({"packages": {f"node_modules/{name}": {"version": "1.0.0"}}}),
+            encoding="utf-8",
+        )
+
+    def test_scans_home_tools_but_skips_projects_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self.write_lock(root / "home" / ".pi" / "agent" / "npm", "tool")
+            self.write_lock(root / "home" / "projects" / "app", "app-dep")
+            self.write_lock(root / "home" / "Documents" / "notes", "doc-dep")
+            dependencies, _, _ = self.load(root, "", platform="darwin")
+        self.assertEqual({item.name for item in dependencies.values()}, {"tool"})
+
+    def test_configured_ignore_replaces_default(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self.write_lock(root / "home" / "projects" / "app", "app-dep")
+            self.write_lock(root / "home" / "work", "work-dep")
+            dependencies, _, _ = self.load(
+                root, f"SECURITY_SCAN_IGNORE={root / 'home' / 'work'}\n"
+            )
+        self.assertEqual({item.name for item in dependencies.values()}, {"app-dep"})
 
 
 if __name__ == "__main__":

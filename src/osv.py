@@ -1,4 +1,4 @@
-"""Project lockfile discovery and OSV vulnerability queries."""
+"""Lockfile discovery for installed tools and OSV vulnerability queries."""
 
 from __future__ import annotations
 
@@ -282,11 +282,16 @@ LOCKFILE_PARSERS: dict[str, Callable[[Path], list[Dependency]]] = {
 }
 
 
-def discover_lockfiles(root: Path, max_depth: int) -> list[Path]:
-    """Find known lockfiles under root, pruning dependency and build trees."""
+def discover_lockfiles(
+    root: Path, max_depth: int, ignore: tuple[Path, ...] = ()
+) -> list[Path]:
+    """Find known lockfiles under root, pruning ignored, dependency, and build trees."""
     if not root.is_dir():
         return []
     root = root.resolve()
+    ignored = {item.resolve() for item in ignore}
+    if root in ignored:
+        return []
     found: list[Path] = []
     for directory, dirnames, filenames in os.walk(root):
         current = Path(directory)
@@ -294,7 +299,9 @@ def discover_lockfiles(root: Path, max_depth: int) -> list[Path]:
         dirnames[:] = sorted(
             name
             for name in dirnames
-            if name not in SKIP_DIRECTORIES and not name.startswith(".git")
+            if name not in SKIP_DIRECTORIES
+            and not name.startswith(".git")
+            and (current / name).resolve() not in ignored
         )
         if depth >= max_depth:
             dirnames[:] = []
@@ -308,12 +315,14 @@ def collect_dependencies(
     config: Config,
 ) -> tuple[dict[tuple[str, str, str], Dependency], int, list[str]]:
     """Return unique dependencies, lockfile count, and parse warnings."""
-    root = config.project_root
-    lockfiles = discover_lockfiles(root, config.security_project_max_depth)
+    root = config.security_scan_root
+    lockfiles = discover_lockfiles(
+        root, config.security_scan_max_depth, config.security_scan_ignore
+    )
     unique: dict[tuple[str, str, str], Dependency] = {}
     warnings: list[str] = []
     if not root.is_dir():
-        return unique, 0, [f"project root does not exist: {root}"]
+        return unique, 0, [f"scan root does not exist: {root}"]
     for path in lockfiles:
         parser = LOCKFILE_PARSERS[path.name]
         if path.name in {"yarn.lock", "Pipfile.lock"}:
@@ -657,15 +666,15 @@ def query_osv(
     return _merge_osv_findings(list(findings.values())), warnings
 
 
-def scan_projects(config: Config, now: datetime) -> dict[str, Any]:
-    """Scan configured project lockfiles through OSV."""
-    if not config.security_scan_projects:
+def scan_lockfiles(config: Config, now: datetime) -> dict[str, Any]:
+    """Scan lockfiles of installed tools through OSV, skipping ignored paths."""
+    if not config.security_scan_lockfiles:
         return {"status": "disabled", "findings": [], "warnings": []}
     dependencies, lockfiles, warnings = collect_dependencies(config)
-    if lockfiles == 0 and not config.project_root.is_dir():
+    if lockfiles == 0 and not config.security_scan_root.is_dir():
         return {
             "status": "unavailable",
-            "reason": f"project root does not exist: {config.project_root}",
+            "reason": f"scan root does not exist: {config.security_scan_root}",
             "lockfiles": 0,
             "dependencies": 0,
             "findings": [],

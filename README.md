@@ -132,7 +132,10 @@ The daily pass checks three sources after package upgrades:
 - Ubuntu OS packages and the kernel with Canonical OVAL and OpenSCAP. It
   reports installed packages affected by known CVEs, including CVEs without a
   published fix.
-- Project lockfiles under `PROJECT_ROOT` with OSV.
+- macOS pending Apple security updates with `softwareupdate --list`.
+- Lockfiles of installed tools under the home directory with OSV.
+  `SECURITY_SCAN_IGNORE` skips paths; it skips `PROJECT_ROOT` by default
+  because projects are scanned by their own CI.
 - Homebrew formulae on macOS with `brew vulns`.
 
 The pass records findings at or above `SECURITY_MIN_SEVERITY` (default `high`)
@@ -145,7 +148,7 @@ remove affected packages.
 
 Limits:
 
-- OS scanning supports Ubuntu only.
+- OS scanning supports Ubuntu (OVAL) and macOS (pending Apple updates).
 - Project scanning parses npm, pnpm, uv, pip requirements, Poetry, Cargo, Go
   modules, Bundler, and Composer lockfiles. It does not parse `yarn.lock` or
   `Pipfile.lock` yet.

@@ -63,8 +63,10 @@ vulnerabilities after package upgrades. The checks do not use `sudo`.
 | --- | --- | --- |
 | `SECURITY_SCAN_ENABLED` | `true` | Run the daily security scan. |
 | `SECURITY_MIN_SEVERITY` | `high` | Minimum severity stored and shown: `critical`, `high`, `medium`, or `low`. |
-| `SECURITY_SCAN_PROJECTS` | `true` | Scan lockfiles under `PROJECT_ROOT`. |
-| `SECURITY_PROJECT_MAX_DEPTH` | `5` | Maximum directory depth below `PROJECT_ROOT`. `0` scans only the root. |
+| `SECURITY_SCAN_LOCKFILES` | `true` | Scan lockfiles of installed tools under `SECURITY_SCAN_ROOT`. |
+| `SECURITY_SCAN_ROOT` | home directory | Root of the lockfile scan. |
+| `SECURITY_SCAN_IGNORE` | `PROJECT_ROOT`; on macOS also `~/Library`, `~/Desktop`, `~/Documents`, `~/Downloads`, `~/Movies`, `~/Music`, `~/Pictures` | Colon-separated absolute paths that the lockfile scan skips. A set value replaces the default. |
+| `SECURITY_SCAN_MAX_DEPTH` | `5` | Maximum directory depth below `SECURITY_SCAN_ROOT`. `0` scans only the root. |
 | `SECURITY_NETWORK_TIMEOUT_SECONDS` | `30` | Timeout for each metadata or API request. |
 | `SECURITY_SCAN_TIMEOUT_SECONDS` | `900` | Timeout for the OpenSCAP evaluation and `brew vulns`. |
 | `SECURITY_OSV_CACHE_HOURS` | `24` | Reuse OSV vulnerability details for this many hours. |
@@ -83,7 +85,14 @@ The pass downloads the Canonical OVAL feed for the running Ubuntu release and
 caches it in the state directory. The decompressed feed is large; allow disk
 space for it.
 
-Project scanning reads lockfiles under `PROJECT_ROOT`. It supports
+The scan covers the computer, not your projects. Project repositories are
+scanned by their own CI (for example GitHub Actions, CodeQL, or Dependabot), so
+`PROJECT_ROOT` is ignored by default. The lockfile scan reads lockfiles of
+installed tools under `SECURITY_SCAN_ROOT`, such as global npm installs and
+`npx` caches. On macOS, the OS source runs `softwareupdate --list` and reports
+each pending Apple update as a finding: `high` when Apple recommends the
+update, otherwise `medium`. Apple publishes macOS CVE fixes only through these
+updates. The lockfile scan supports
 `package-lock.json`, `pnpm-lock.yaml`, `requirements.txt`, `uv.lock`,
 `poetry.lock`, `Cargo.lock`, `go.sum`, `Gemfile.lock`, and `composer.lock`.
 It does not parse `yarn.lock` or `Pipfile.lock` yet.

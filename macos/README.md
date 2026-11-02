@@ -34,9 +34,11 @@ on the first shell of the day, then asks about high-risk items when some wait
 and the system is short of disk space or memory.
 No journal operations run on macOS. Homebrew upgrades at most weekly.
 
-The daily pass checks Homebrew formulae through `brew vulns` and project
-lockfiles through OSV. It needs Homebrew 7.0 or later. macOS does not use the
-Ubuntu OVAL scan. Findings at or above `SECURITY_MIN_SEVERITY` are written to
+The daily pass checks pending Apple updates through `softwareupdate --list`,
+Homebrew formulae through `brew vulns`, and lockfiles of installed tools under
+the home directory through OSV. `PROJECT_ROOT` and the folders under macOS
+privacy protection are skipped; see `SECURITY_SCAN_IGNORE`. Homebrew checks
+need Homebrew 7.0 or later. Findings at or above `SECURITY_MIN_SEVERITY` are written to
 `security.json`; the shell line reports high or critical findings.
 
 ## Status and Cleanup

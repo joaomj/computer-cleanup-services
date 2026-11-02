@@ -187,14 +187,14 @@ class ConfigurationTest(unittest.TestCase):
         config = self.load_security_config()
         self.assertTrue(config.security_scan_enabled)
         self.assertEqual(config.security_min_severity, "high")
-        self.assertTrue(config.security_scan_projects)
-        self.assertEqual(config.security_project_max_depth, 5)
+        self.assertTrue(config.security_scan_lockfiles)
+        self.assertEqual(config.security_scan_max_depth, 5)
         self.assertEqual(config.security_network_timeout_seconds, 30)
         self.assertEqual(config.security_scan_timeout_seconds, 900)
         self.assertEqual(config.security_osv_cache_hours, 24)
 
         self.assertEqual(
-            self.load_security_config("SECURITY_PROJECT_MAX_DEPTH=0\n").security_project_max_depth,
+            self.load_security_config("SECURITY_SCAN_MAX_DEPTH=0\n").security_scan_max_depth,
             0,
         )
         with self.assertRaises(ConfigurationError):

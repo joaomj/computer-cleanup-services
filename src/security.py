@@ -1,4 +1,4 @@
-"""Daily security checks for the OS, project dependencies, and Homebrew."""
+"""Daily security checks for the OS, installed tool dependencies, and Homebrew."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from typing import Any
 from common import run_command
 from config import Config
 from homebrew_vulns import scan_homebrew
-from osv import scan_projects
+from macos_updates import scan_macos
+from osv import scan_lockfiles
 from oval import scan_ubuntu
 from state import write_json
 
@@ -175,16 +176,21 @@ def scan_security(config: Config, now: datetime, dry_run: bool) -> dict[str, Any
             sources["os"] = scan_ubuntu(config)
         except (OSError, RuntimeError) as error:
             sources["os"] = _source_failure("OS", error)
+    elif sys.platform == "darwin":
+        try:
+            sources["os"] = scan_macos(config)
+        except (OSError, RuntimeError) as error:
+            sources["os"] = _source_failure("OS", error)
     else:
         sources["os"] = {
             "status": "unsupported",
-            "reason": "Ubuntu OVAL is Linux-only",
+            "reason": f"no OS scanner for {sys.platform}",
             "findings": [],
         }
     try:
-        sources["projects"] = scan_projects(config, now)
+        sources["dependencies"] = scan_lockfiles(config, now)
     except (OSError, RuntimeError) as error:
-        sources["projects"] = _source_failure("Project", error)
+        sources["dependencies"] = _source_failure("Dependency", error)
     if sys.platform == "darwin":
         try:
             sources["homebrew"] = scan_homebrew(config)

@@ -35,7 +35,8 @@ interactive shell, when pending-review.json exists
   state, and writes `security.json`.
 - `oval.py` evaluates Canonical OVAL definitions with OpenSCAP for Ubuntu OS
   packages.
-- `osv.py` discovers project lockfiles and queries OSV for dependency
+- `macos_updates.py` reports pending Apple updates from `softwareupdate`.
+- `osv.py` discovers lockfiles of installed tools and queries OSV for dependency
   vulnerabilities.
 - `homebrew_vulns.py` reads Homebrew findings from `brew vulns`.
 - `cache_cleanup.py` owns low-risk application cache cleanup.
@@ -68,11 +69,13 @@ A target that fails a check is kept and reported.
 The security scan runs after package upgrades. It collects findings from three
 sources:
 
-- Ubuntu OVAL definitions for installed OS packages and the kernel. The code
-  downloads the feed for the running release, evaluates it with `oscap`, and
-  keeps installed-package results.
-- OSV for lockfiles under `PROJECT_ROOT`. Supported files include npm, pnpm,
-  uv, pip requirements, Poetry, Cargo, Go modules, Bundler, and Composer.
+- On Linux, Ubuntu OVAL definitions for installed OS packages and the kernel.
+  The code downloads the feed for the running release, evaluates it with
+  `oscap`, and keeps installed-package results.
+- On macOS, pending Apple updates from `softwareupdate --list`.
+- OSV for lockfiles under `SECURITY_SCAN_ROOT`, minus `SECURITY_SCAN_IGNORE`.
+  Supported files include npm, pnpm, uv, pip requirements, Poetry, Cargo, Go
+  modules, Bundler, and Composer.
 - Homebrew for installed formulae on macOS through `brew vulns --json`.
 
 Findings below `SECURITY_MIN_SEVERITY` are removed before the code writes

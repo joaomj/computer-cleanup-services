@@ -217,8 +217,10 @@ class Config:
     sudo_tasks_enabled: bool
     security_scan_enabled: bool
     security_min_severity: str
-    security_scan_projects: bool
-    security_project_max_depth: int
+    security_scan_lockfiles: bool
+    security_scan_root: Path
+    security_scan_ignore: tuple[Path, ...]
+    security_scan_max_depth: int
     security_network_timeout_seconds: int
     security_scan_timeout_seconds: int
     security_osv_cache_hours: int
@@ -267,6 +269,18 @@ def load_config() -> Config:
             )
         return result
 
+    def path_list(name: str, default: tuple[Path, ...]) -> tuple[Path, ...]:
+        if name not in values:
+            return default
+        result = tuple(
+            Path(item.strip()).expanduser() for item in values[name].split(":") if item.strip()
+        )
+        if not all(item.is_absolute() for item in result):
+            raise ConfigurationError(
+                f"{name} must list absolute paths separated by colons"
+            )
+        return result
+
     def optional_path(name: str) -> Path | None:
         raw = _value(values, name, "").strip()
         return path(name, Path(raw)) if raw else None
@@ -279,6 +293,14 @@ def load_config() -> Config:
     )
     uv_root = Path(os.environ.get("XDG_CACHE_HOME", home / ".cache"))
     data_root = Path(os.environ.get("XDG_DATA_HOME", home / ".local" / "share"))
+    project_root = path("PROJECT_ROOT", home / "projects")
+    # Projects are scanned by their own CI. macOS folders under TCC privacy
+    # protection would prompt or fail when a background agent reads them.
+    default_ignore = (project_root,) + (
+        tuple(home / name for name in ("Library", "Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures"))
+        if is_macos
+        else ()
+    )
     return Config(
         home=home,
         state_dir=config_dir,
@@ -298,7 +320,7 @@ def load_config() -> Config:
         zed_cache=path("ZED_CACHE_PATH", cache_root / "zed"),
         huggingface_cache=path("HUGGINGFACE_CACHE_PATH", uv_root / "huggingface"),
         zed_server=path("ZED_SERVER_PATH", home / ".zed_server"),
-        project_root=path("PROJECT_ROOT", home / "projects"),
+        project_root=project_root,
         tmp_dir=path("TMP_DIR", Path("/tmp")),
         uv_cache_max_size=size("UV_CACHE_MAX_SIZE", "1GiB"),
         brave_cache_max_size=size("BRAVE_CACHE_MAX_SIZE", "2GiB"),
@@ -360,10 +382,12 @@ def load_config() -> Config:
         sudo_tasks_enabled=enabled("SUDO_TASKS_ENABLED", "true"),
         security_scan_enabled=enabled("SECURITY_SCAN_ENABLED", "true"),
         security_min_severity=severity("SECURITY_MIN_SEVERITY", "high"),
-        security_scan_projects=enabled("SECURITY_SCAN_PROJECTS", "true"),
-        security_project_max_depth=parse_nonnegative_int(
-            _value(values, "SECURITY_PROJECT_MAX_DEPTH", "5"),
-            "SECURITY_PROJECT_MAX_DEPTH",
+        security_scan_lockfiles=enabled("SECURITY_SCAN_LOCKFILES", "true"),
+        security_scan_root=path("SECURITY_SCAN_ROOT", home),
+        security_scan_ignore=path_list("SECURITY_SCAN_IGNORE", default_ignore),
+        security_scan_max_depth=parse_nonnegative_int(
+            _value(values, "SECURITY_SCAN_MAX_DEPTH", "5"),
+            "SECURITY_SCAN_MAX_DEPTH",
         ),
         security_network_timeout_seconds=integer(
             "SECURITY_NETWORK_TIMEOUT_SECONDS", "30"
