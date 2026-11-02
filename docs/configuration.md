@@ -56,7 +56,7 @@ age. The service disables Homebrew's automatic post-install cleanup.
 
 ## Security Monitoring
 
-The daily pass checks OS packages, project lockfiles, and Homebrew for known
+The daily pass checks the OS, lockfiles of installed tools, and Homebrew for known
 vulnerabilities after package upgrades. The checks do not use `sudo`.
 
 | Setting | Default | Meaning |
@@ -80,7 +80,7 @@ command to run by hand:
 sudo apt install openscap-scanner
 ```
 
-Without OpenSCAP, the OS source reports `unavailable`; project checks continue.
+Without OpenSCAP, the OS source reports `unavailable`; lockfile checks continue.
 The pass downloads the Canonical OVAL feed for the running Ubuntu release and
 caches it in the state directory. The decompressed feed is large; allow disk
 space for it.
@@ -107,8 +107,8 @@ one-line notice when `brew vulns` is missing. Run `brew vulns --json`
 to check the command directly. Homebrew coverage depends on the advisory data
 that OSV provides to Homebrew.
 
-The scan is advisory. It does not upgrade project dependencies, remove affected
-packages, or replace Ubuntu Pro Livepatch.
+The scan is advisory. It does not upgrade dependencies, install Apple updates, remove
+affected packages, or replace Ubuntu Pro Livepatch.
 
 ## Cleanup Thresholds
 

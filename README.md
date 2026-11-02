@@ -16,7 +16,7 @@ The daily pass runs at 03:00 and when the first shell of the day opens.
 It runs at most once per local calendar day. The pass does these steps:
 
 1. Runs package upgrades.
-2. Checks OS packages, project dependencies, and Homebrew for known
+2. Checks the OS, lockfiles of installed tools, and Homebrew for known
    vulnerabilities. It also records whether a reboot is required.
 3. Deletes low-risk data without a prompt. Low-risk data is regenerable:
    package-manager caches, old temporary files, and similar data.
@@ -44,7 +44,7 @@ that is now in use, recent, tracked by Git, or changed in another way is kept.
 - An interactive Bash or zsh shell for the startup hook and review prompt.
 - Tools for the actions you use. Actions for missing tools are skipped.
 - `openscap-scanner` on Linux for OS CVE checks. The installer installs it with
-  `sudo apt-get install`. Project checks still run without it.
+  `sudo apt-get install`. Lockfile checks still run without it.
 - Homebrew 7.0 or later on macOS for `brew vulns` checks. The installer
   reports an older Homebrew but does not upgrade it.
 - GnuPG tools and Apple Silicon if you enable verified macOS runtime upgrades.
@@ -127,7 +127,7 @@ reboot. Other cleanup details remain in the JSON output.
 
 ## Security Monitoring
 
-The daily pass checks three sources after package upgrades:
+The daily pass checks these sources after package upgrades:
 
 - Ubuntu OS packages and the kernel with Canonical OVAL and OpenSCAP. It
   reports installed packages affected by known CVEs, including CVEs without a
@@ -143,13 +143,13 @@ in `security.json`. It also records whether a reboot is required to activate an
 installed kernel or other update. The shell line shows a warning when the last
 pass found a high or critical issue, or when a reboot is required.
 
-The scanner reports findings. It does not upgrade project dependencies or
-remove affected packages.
+The scanner reports findings. It does not upgrade dependencies, install
+Apple updates, or remove affected packages.
 
 Limits:
 
 - OS scanning supports Ubuntu (OVAL) and macOS (pending Apple updates).
-- Project scanning parses npm, pnpm, uv, pip requirements, Poetry, Cargo, Go
+- Lockfile scanning parses npm, pnpm, uv, pip requirements, Poetry, Cargo, Go
   modules, Bundler, and Composer lockfiles. It does not parse `yarn.lock` or
   `Pipfile.lock` yet.
 - OSV and Canonical feeds need network access. Results are cached in the state
@@ -213,7 +213,7 @@ Automatic upgrades replace installed software without asking. Homebrew's
 automatic post-install cleanup is disabled; `brew cleanup` runs as a low-risk
 action instead.
 
-Security findings are advisory. The pass does not upgrade project dependencies,
+Security findings are advisory. The pass does not upgrade dependencies, install Apple updates,
 remove affected packages, or reboot the machine. Review and apply those changes
 yourself. A reported reboot remains pending until you reboot.
 

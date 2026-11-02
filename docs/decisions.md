@@ -67,14 +67,22 @@ generic CVE feed can mark a package vulnerable when Ubuntu has already fixed it,
 or miss an unfixed CVE that Ubuntu tracks. OpenSCAP evaluates the definitions
 against installed packages.
 
-Use OSV for project lockfiles. It supports the package ecosystems in this
+On macOS, use `softwareupdate --list`. Apple publishes no machine-readable CVE
+feed for installed macOS builds and ships fixes only as updates, so a pending
+update is the finding.
+
+Use OSV for lockfiles of installed tools. Scan the computer, not project
+repositories: skip `PROJECT_ROOT` by default, because each repository is
+scanned by its own CI (GitHub Actions, CodeQL, Dependabot), where a finding
+reaches the people who can fix it. `SECURITY_SCAN_IGNORE` lists the skipped
+paths. OSV supports the package ecosystems in this
 repository and returns the exact versions that a lockfile records. OSV does not
 provide a usable Homebrew ecosystem, so macOS reads `brew vulns`, the native
 Homebrew command backed by OSV.
 
 Do not treat a finding as a repair instruction. The daily pass records findings
-and a required reboot. It does not upgrade project dependencies, remove OS
-packages, or reboot the machine. Those actions change application behavior and
+and a required reboot. It does not upgrade dependencies, install Apple updates,
+remove OS packages, or reboot the machine. Those actions change application behavior and
 need a person to choose the time.
 
 ## Verify Optional Runtime Upgrades
