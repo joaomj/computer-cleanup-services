@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import time
+from datetime import datetime
 from typing import Any
 
 from config import Config, format_bytes, load_config
@@ -121,6 +122,21 @@ def platform_skipped(status: dict[str, Any]) -> list[str]:
     return relevant
 
 
+def finished_before_boot(status: dict[str, Any]) -> bool:
+    """Return True when the record predates the current Linux boot."""
+    finished = status.get("finished_at")
+    if sys.platform != "linux" or not isinstance(finished, str):
+        return False
+    try:
+        with open("/proc/stat", encoding="utf-8") as handle:
+            boot = next(
+                int(line.split()[1]) for line in handle if line.startswith("btime ")
+            )
+        return datetime.fromisoformat(finished).timestamp() < boot
+    except (OSError, StopIteration, ValueError):
+        return False
+
+
 def security_line(status: dict[str, Any]) -> str | None:
     """Render the actionable part of the last security scan."""
     security = status.get("security")
@@ -131,7 +147,8 @@ def security_line(status: dict[str, Any]) -> str | None:
         return None
     critical = int(security.get("critical") or 0)
     high = int(security.get("high") or 0)
-    reboot = bool(security.get("reboot_required"))
+    # A reboot since the scan activated whatever the scan was waiting for.
+    reboot = bool(security.get("reboot_required")) and not finished_before_boot(status)
     if state == "failed":
         reason = str(security.get("reason") or "security check failed")
         return f"security check failed: {reason[:120]}"

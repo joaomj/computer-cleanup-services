@@ -124,6 +124,21 @@ class ShellStatusTest(unittest.TestCase):
         )
         self.assertIn("reboot required", reboot)
 
+        with patch("status.sys.platform", "linux"):
+            stale = self.render_with(
+                {
+                    "status": "success",
+                    "finished_at": "2000-01-01T00:00:00+00:00",
+                    "security": {
+                        "status": "ok",
+                        "critical": 0,
+                        "high": 0,
+                        "reboot_required": True,
+                    },
+                }
+            )
+        self.assertIsNone(stale, "a scan from before the last boot must not ask for a reboot")
+
         failed = self.render_with(
             {
                 "status": "success",
