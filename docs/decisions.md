@@ -65,7 +65,14 @@ Use Canonical OVAL definitions for Ubuntu OS packages. They include Ubuntu
 package versions, backported fixes, and CVEs that still need evaluation. A
 generic CVE feed can mark a package vulnerable when Ubuntu has already fixed it,
 or miss an unfixed CVE that Ubuntu tracks. OpenSCAP evaluates the definitions
-against installed packages.
+against installed packages. Rate each CVE with Ubuntu's priority, not its CVSS
+score: the priority accounts for how Ubuntu builds and ships the package, while
+CVSS rates the flaw in isolation.
+
+On every platform, report findings with no fix apart from findings with a fix,
+because only the second group needs action. Ubuntu OVAL marks tests with a
+fixed version, Homebrew and OSV list fixed versions, and a pending Apple update
+is itself the fix.
 
 On macOS, use `softwareupdate --list`. Apple publishes no machine-readable CVE
 feed for installed macOS builds and ships fixes only as updates, so a pending
@@ -75,10 +82,12 @@ Use OSV for lockfiles of installed tools. Scan the computer, not project
 repositories: skip `PROJECT_ROOT` by default, because each repository is
 scanned by its own CI (GitHub Actions, CodeQL, Dependabot), where a finding
 reaches the people who can fix it. `SECURITY_SCAN_IGNORE` lists the skipped
-paths. OSV supports the package ecosystems in this
-repository and returns the exact versions that a lockfile records. OSV does not
-provide a usable Homebrew ecosystem, so macOS reads `brew vulns`, the native
-Homebrew command backed by OSV.
+paths. Caches and backups, such as `~/.npm` and `backups` directories, are
+skipped too: they are copies, not installed tools. Count one finding per
+advisory and package, with all affected versions. OSV supports the package
+ecosystems in this repository and returns the exact versions that a lockfile
+records. OSV does not provide a usable Homebrew ecosystem, so macOS reads
+`brew vulns`, the native Homebrew command backed by OSV.
 
 Do not treat a finding as a repair instruction. The daily pass records findings
 and a required reboot. It does not upgrade dependencies, install Apple updates,

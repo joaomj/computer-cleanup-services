@@ -76,6 +76,7 @@ def scan_homebrew(config: Config) -> dict[str, Any]:
                     "packages": [formula],
                     "version": version,
                     "fixed_versions": sorted(str(item) for item in fixed) if isinstance(fixed, list) else [],
+                    "fix_available": isinstance(fixed, list) and bool(fixed),
                 }
             )
     warnings: list[str] = []

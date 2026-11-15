@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dependency coverage: lockfile discovery and parsing."""
+"""Dependency coverage: lockfile discovery, parsing, and OSV findings."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,7 +18,7 @@ SRC = ROOT / "src"
 sys.path.insert(0, str(SRC))
 
 from config import SERVICE_NAME, load_config
-from osv import collect_dependencies
+from osv import collect_dependencies, scan_lockfiles
 
 
 class LockfileCoverageTest(unittest.TestCase):
@@ -116,6 +117,9 @@ class LockfileCoverageTest(unittest.TestCase):
         self.assertTrue(any("Pipfile.lock" in warning for warning in warnings))
 
     def load(self, root: Path, environment: str, platform: str = "linux"):
+        return collect_dependencies(self.config(root, environment, platform))
+
+    def config(self, root: Path, environment: str, platform: str = "linux"):
         config_dir = root / "config" / SERVICE_NAME
         config_dir.mkdir(parents=True)
         (config_dir / "environment").write_text(environment, encoding="utf-8")
@@ -124,12 +128,12 @@ class LockfileCoverageTest(unittest.TestCase):
             patch.object(Path, "home", return_value=root / "home"),
             patch("config.sys.platform", platform),
         ):
-            return collect_dependencies(load_config())
+            return load_config()
 
-    def write_lock(self, directory: Path, name: str) -> None:
+    def write_lock(self, directory: Path, name: str, version: str = "1.0.0") -> None:
         directory.mkdir(parents=True)
         (directory / "package-lock.json").write_text(
-            json.dumps({"packages": {f"node_modules/{name}": {"version": "1.0.0"}}}),
+            json.dumps({"packages": {f"node_modules/{name}": {"version": version}}}),
             encoding="utf-8",
         )
 
@@ -139,8 +143,59 @@ class LockfileCoverageTest(unittest.TestCase):
             self.write_lock(root / "home" / ".pi" / "agent" / "npm", "tool")
             self.write_lock(root / "home" / "projects" / "app", "app-dep")
             self.write_lock(root / "home" / "Documents" / "notes", "doc-dep")
+            self.write_lock(root / "home" / ".npm" / "_npx" / "abc", "npx-dep")
+            self.write_lock(root / "home" / ".pi" / "backups" / "old", "backup-dep")
             dependencies, _, _ = self.load(root, "", platform="darwin")
         self.assertEqual({item.name for item in dependencies.values()}, {"tool"})
+
+    def test_counts_one_finding_per_advisory_and_reports_fix_status(self) -> None:
+        def record(vuln_id: str, cve: str, package: str, events: list) -> dict:
+            return {
+                "id": vuln_id,
+                "aliases": [cve],
+                "summary": "denial of service",
+                "database_specific": {"severity": "HIGH"},
+                "affected": [
+                    {
+                        "package": {"ecosystem": "npm", "name": package},
+                        "ranges": [{"type": "SEMVER", "events": events}],
+                    }
+                ],
+            }
+
+        records = {
+            "GHSA-fixed": record(
+                "GHSA-fixed", "CVE-2026-12345", "undici", [{"introduced": "0"}, {"fixed": "8.1.0"}]
+            ),
+            "GHSA-open": record("GHSA-open", "CVE-2026-54321", "zod", [{"introduced": "0"}]),
+        }
+
+        def fake_osv(url: str, payload, timeout: int):
+            if url.endswith("/querybatch"):
+                ids = {"undici": "GHSA-fixed", "zod": "GHSA-open"}
+                return {
+                    "results": [
+                        {"vulns": [{"id": ids[query["package"]["name"]]}]}
+                        for query in payload["queries"]
+                    ]
+                }
+            return records[url.rsplit("/", 1)[1]]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self.write_lock(root / "home" / "tools" / "a", "undici", "7.0.0")
+            self.write_lock(root / "home" / "tools" / "b", "undici", "8.0.0")
+            self.write_lock(root / "home" / "tools" / "c", "zod", "4.0.0")
+            config = self.config(root, "")
+            with patch("osv._request_json", side_effect=fake_osv):
+                result = scan_lockfiles(config, datetime.now(timezone.utc))
+        findings = {finding["id"]: finding for finding in result["findings"]}
+        self.assertEqual(set(findings), {"CVE-2026-12345", "CVE-2026-54321"})
+        fixed = findings["CVE-2026-12345"]
+        self.assertEqual(fixed["versions"], ["7.0.0", "8.0.0"])
+        self.assertEqual(len(fixed["sources"]), 2)
+        self.assertTrue(fixed["fix_available"])
+        self.assertFalse(findings["CVE-2026-54321"]["fix_available"])
 
     def test_configured_ignore_replaces_default(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

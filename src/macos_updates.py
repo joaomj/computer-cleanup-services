@@ -60,6 +60,7 @@ def scan_macos(config: Config) -> dict[str, Any]:
             "packages": [update.get("title", update["label"])],
             "version": installed,
             "fixed_versions": [update["version"]] if update.get("version") else [],
+            "fix_available": True,
             "severity": "high" if update.get("recommended", "").upper() == "YES" else "medium",
             "summary": (
                 f"Pending Apple update {update.get('title', update['label'])}; "

@@ -26,10 +26,12 @@ SKIP_DIRECTORIES = frozenset(
         ".cache",
         ".git",
         ".next",
+        ".npm",
         ".tox",
         ".venv",
         ".yarn",
         "DerivedData",
+        "backups",
         "Library",
         "build",
         "dist",
@@ -484,6 +486,23 @@ def _severity_info(record: dict[str, Any]) -> tuple[str, float | None, str | Non
     return "unknown", None, None
 
 
+def _fix_available(record: dict[str, Any], dependency: Dependency) -> bool:
+    """Return whether the advisory names a fixed version for the package."""
+    for affected in record.get("affected", []):
+        if not isinstance(affected, dict):
+            continue
+        package = affected.get("package")
+        if not isinstance(package, dict) or package.get("name") != dependency.name:
+            continue
+        for version_range in affected.get("ranges", []):
+            events = version_range.get("events") if isinstance(version_range, dict) else None
+            if isinstance(events, list) and any(
+                isinstance(event, dict) and event.get("fixed") for event in events
+            ):
+                return True
+    return False
+
+
 def _summary(record: dict[str, Any]) -> str:
     summary = record.get("summary")
     if isinstance(summary, str) and summary:
@@ -543,7 +562,7 @@ SEVERITY_RANK = {"unknown": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 
 
 def _merge_osv_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Merge records for the same advisory and package version."""
+    """Merge records for the same advisory and package across versions."""
     groups: list[dict[str, Any]] = []
     for finding in findings:
         ids = {finding["id"], *finding.get("aliases", [])}
@@ -552,7 +571,6 @@ def _merge_osv_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if (
                 group["ecosystem"] == finding["ecosystem"]
                 and group["packages"] == finding["packages"]
-                and group["version"] == finding["version"]
                 and group["_ids"] & ids
             ):
                 target = group
@@ -563,6 +581,8 @@ def _merge_osv_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
             groups.append(group)
             continue
         target["_ids"] |= ids
+        target["versions"] = sorted(set(target["versions"]) | set(finding["versions"]))
+        target["fix_available"] = target["fix_available"] or finding["fix_available"]
         target["sources"] = sorted(
             set(target.get("sources", [])) | set(finding.get("sources", []))
         )
@@ -631,17 +651,20 @@ def query_osv(
         config, {vuln_id for _, vuln_id in matches}, cache, now
     )
     warnings.extend(fetch_warnings)
-    findings: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    findings: dict[tuple[str, str, str], dict[str, Any]] = {}
     for dependency, vuln_id in matches:
         record = records.get(vuln_id)
         if record is None:
             continue
         packages = [dependency.name]
-        key = (vuln_id, dependency.ecosystem, dependency.name, dependency.version)
+        key = (vuln_id, dependency.ecosystem, dependency.name)
         sources = dependency.source.split("\n")
         if key in findings:
             findings[key]["sources"] = sorted(
                 set(findings[key]["sources"]) | set(sources)
+            )
+            findings[key]["versions"] = sorted(
+                set(findings[key]["versions"]) | {dependency.version}
             )
             continue
         aliases = record.get("aliases")
@@ -656,7 +679,8 @@ def query_osv(
             "summary": _summary(record),
             "ecosystem": dependency.ecosystem,
             "packages": packages,
-            "version": dependency.version,
+            "versions": [dependency.version],
+            "fix_available": _fix_available(record, dependency),
             "sources": sorted(sources),
         }
     try:

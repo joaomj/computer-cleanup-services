@@ -99,17 +99,35 @@ class ShellStatusTest(unittest.TestCase):
                 "security": {
                     "status": "findings",
                     "critical": 2,
-                    "high": 3,
+                    "high": 12,
+                    "unfixed_critical": 0,
+                    "unfixed_high": 9,
                     "reboot_required": False,
-                    "first": {"id": "CVE-2026-99999", "package": "linux"},
+                    "first": {"id": "CVE-2026-99999", "package": "openssl"},
                 },
             }
         )
         self.assertIsNotNone(line)
-        self.assertIn("2 critical", line)
-        self.assertIn("3 high", line)
-        self.assertIn("CVE-2026-99999", line)
-        self.assertIn("linux", line)
+        self.assertIn(
+            "security: 2 critical, 3 high fixable (CVE-2026-99999 openssl); "
+            "9 high with no fix yet",
+            line,
+        )
+
+        unfixed_only = self.render_with(
+            {
+                "status": "success",
+                "security": {
+                    "status": "findings",
+                    "high": 9,
+                    "unfixed_high": 9,
+                    "reboot_required": False,
+                    "first": {"id": "CVE-2026-46595", "package": "snapd"},
+                },
+            }
+        )
+        self.assertIn("security: 9 high with no fix yet", unfixed_only)
+        self.assertNotIn("CVE-2026-46595", unfixed_only)
 
         reboot = self.render_with(
             {

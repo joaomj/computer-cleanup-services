@@ -71,7 +71,9 @@ sources:
 
 - On Linux, Ubuntu OVAL definitions for installed OS packages and the kernel.
   The code downloads the feed for the running release, evaluates it with
-  `oscap`, and keeps installed-package results.
+  `oscap`, and keeps installed-package results. A finding sets
+  `fix_available` when a matched test names a fixed version; a match on a
+  "may need fixing" or "kernel running" test only means Ubuntu has no fix yet.
 - On macOS, pending Apple updates from `softwareupdate --list`.
 - OSV for lockfiles under `SECURITY_SCAN_ROOT`, minus `SECURITY_SCAN_IGNORE`.
   Supported files include npm, pnpm, uv, pip requirements, Poetry, Cargo, Go
@@ -80,8 +82,12 @@ sources:
 
 Findings below `SECURITY_MIN_SEVERITY` are removed before the code writes
 `security.json`. The record includes source summaries, a reboot status, and a
-combined finding list. The shell status reads the compact summary stored in
-`status.json`.
+combined finding list. Every finding has `fix_available`: OVAL sets it as
+described above, Homebrew and OSV set it when the advisory lists a fixed
+version, and pending Apple updates always set it. `counts` covers all findings
+and `unfixed_counts` covers findings with `fix_available` set to `false`.
+Findings with a fix sort first. The shell status reads the compact summary
+stored in `status.json`.
 
 Linux reboot detection uses `/var/run/reboot-required` and compares the running
 kernel release with the newest installed `linux-image-*` package. The scan does

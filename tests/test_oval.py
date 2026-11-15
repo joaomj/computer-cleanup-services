@@ -31,8 +31,8 @@ DEFINITIONS = """<?xml version="1.0"?>
         </advisory>
       </metadata>
       <criteria>
-        <criterion test_ref="tst-1" comment="linux source package in resolute, is affected and has been fixed."/>
-        <criterion test_ref="tst-2" comment="Is package 'linux-aws' installed?"/>
+        <criterion test_ref="tst-1" comment="openssl source package in resolute, is affected and has been fixed (note: '3.5.0-1ubuntu0.1')."/>
+        <criterion test_ref="tst-2" comment="snapd source package in resolute, might be affected and may need fixing."/>
       </criteria>
     </definition>
     <definition id="def-2" class="vulnerability">
@@ -46,6 +46,18 @@ DEFINITIONS = """<?xml version="1.0"?>
         <criterion test_ref="tst-3" comment="Is package 'foo' installed?"/>
       </criteria>
     </definition>
+    <definition id="def-3" class="vulnerability">
+      <metadata>
+        <title>CVE-2026-22222 on Ubuntu 26.04 LTS</title>
+        <advisory>
+          <cve cvss3="10.0" priority="medium">CVE-2026-22222</cve>
+        </advisory>
+      </metadata>
+      <criteria>
+        <criterion test_ref="tst-2" comment="snapd source package in resolute, might be affected and may need fixing."/>
+        <criterion test_ref="tst-4" comment="Is kernel 'linux' running?"/>
+      </criteria>
+    </definition>
   </definitions>
 </oval_definitions>
 """
@@ -54,8 +66,23 @@ RESULTS = """<?xml version="1.0"?>
 <oval_results>
   <results>
     <definitions>
-      <definition definition_id="def-1" class="vulnerability" result="true"/>
-      <definition definition_id="def-2" class="vulnerability" result="false"/>
+      <definition definition_id="def-1" class="vulnerability" result="true">
+        <criteria operator="OR" result="true">
+          <criterion test_ref="tst-1" result="true"/>
+          <criterion test_ref="tst-2" result="true"/>
+        </criteria>
+      </definition>
+      <definition definition_id="def-2" class="vulnerability" result="false">
+        <criteria operator="OR" result="false">
+          <criterion test_ref="tst-3" result="false"/>
+        </criteria>
+      </definition>
+      <definition definition_id="def-3" class="vulnerability" result="true">
+        <criteria operator="OR" result="true">
+          <criterion test_ref="tst-2" result="true"/>
+          <criterion test_ref="tst-4" result="false"/>
+        </criteria>
+      </definition>
     </definitions>
   </results>
 </oval_results>
@@ -63,7 +90,7 @@ RESULTS = """<?xml version="1.0"?>
 
 
 class OvalEvaluationTest(unittest.TestCase):
-    def test_reports_only_true_cves_with_installed_packages(self) -> None:
+    def test_reports_true_cves_with_ubuntu_priority_and_fix_status(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             config_home = root / "config"
@@ -97,18 +124,25 @@ class OvalEvaluationTest(unittest.TestCase):
                 patch("oval.ubuntu_release", return_value=("ubuntu", "resolute")),
                 patch("oval.shutil.which", return_value=str(oscap)),
                 patch("oval._download_feed", return_value=None),
-                patch("oval._installed_source_packages", return_value={"linux"}),
+                patch("oval._installed_source_packages", return_value={"openssl", "snapd"}),
             ):
                 result = oval.scan_ubuntu(config)
 
         self.assertEqual(result["status"], "findings")
-        [finding] = result["findings"]
-        self.assertEqual(finding["id"], "CVE-2026-99999")
-        self.assertEqual(finding["severity"], "critical")
-        self.assertEqual(finding["cvss"], 9.3)
-        self.assertEqual(finding["priority"], "medium")
-        self.assertEqual(finding["packages"], ["linux"])
-        self.assertEqual(result["evaluated"], 1)
+        self.assertEqual(result["evaluated"], 2)
+        findings = {finding["id"]: finding for finding in result["findings"]}
+        self.assertEqual(set(findings), {"CVE-2026-99999", "CVE-2026-22222"})
+        # Ubuntu's priority sets the severity even when CVSS is higher.
+        fixed = findings["CVE-2026-99999"]
+        self.assertEqual(fixed["severity"], "medium")
+        self.assertEqual(fixed["cvss"], 9.3)
+        self.assertEqual(fixed["packages"], ["openssl", "snapd"])
+        self.assertTrue(fixed["fix_available"])
+        # Only a "may need fixing" test matched, so Ubuntu has no fix yet.
+        unfixed = findings["CVE-2026-22222"]
+        self.assertEqual(unfixed["severity"], "medium")
+        self.assertEqual(unfixed["packages"], ["snapd"])
+        self.assertFalse(unfixed["fix_available"])
 
 
 if __name__ == "__main__":

@@ -32,7 +32,14 @@ PAYLOAD = {
                     "summary": "Null-dereference READ in _libssh2_packet_add",
                     "aliases": [],
                     "fixed_versions": [],
-                }
+                },
+                {
+                    "id": "CVE-2026-1111",
+                    "severity": "CRITICAL",
+                    "summary": "Heap overflow",
+                    "aliases": [],
+                    "fixed_versions": ["1.11.2"],
+                },
             ],
             "patched": [],
         },
@@ -89,9 +96,10 @@ class HomebrewScanTest(unittest.TestCase):
 
         self.assertEqual(result["status"], "partial")
         self.assertEqual(result["formulae"], 2)
-        self.assertEqual(len(result["findings"]), 1)
-        self.assertEqual(result["findings"][0]["id"], "OSV-2025-433")
-        self.assertEqual(result["findings"][0]["severity"], "high")
+        self.assertEqual(
+            [(f["id"], f["severity"], f["fix_available"]) for f in result["findings"]],
+            [("OSV-2025-433", "high", False), ("CVE-2026-1111", "critical", True)],
+        )
         self.assertTrue(any("1 Homebrew formulae" in warning for warning in result["warnings"]))
 
 

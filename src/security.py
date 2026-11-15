@@ -130,7 +130,9 @@ def _sort_key(finding: dict[str, Any]) -> tuple[Any, ...]:
         score = float(finding.get("cvss") or 0)
     except (TypeError, ValueError):
         score = 0.0
+    # Findings with a fix lead, so the shell line names one the user can act on.
     return (
+        finding.get("fix_available") is False,
         -SEVERITY_RANK.get(normalize_severity(finding.get("severity")), 0),
         -score,
         str(finding.get("id", "")),
@@ -223,14 +225,19 @@ def scan_security(config: Config, now: datetime, dry_run: bool) -> dict[str, Any
     ]
     findings.sort(key=_sort_key)
     counts = {severity: 0 for severity in SEVERITY_ORDER}
+    unfixed = {severity: 0 for severity in SEVERITY_ORDER}
     for finding in findings:
-        counts[normalize_severity(finding.get("severity"))] += 1
+        severity = normalize_severity(finding.get("severity"))
+        counts[severity] += 1
+        if finding.get("fix_available") is False:
+            unfixed[severity] += 1
     status = _overall_status(source_summaries, findings, reboot)
     record = {
         "status": status,
         "checked_at": now.isoformat(timespec="seconds"),
         "min_severity": config.security_min_severity,
         "counts": {**counts, "total": len(findings)},
+        "unfixed_counts": {**unfixed, "total": sum(unfixed.values())},
         "sources": source_summaries,
         "reboot": reboot,
         "findings": findings,
@@ -246,6 +253,8 @@ def scan_security(config: Config, now: datetime, dry_run: bool) -> dict[str, Any
         "medium": counts["medium"],
         "low": counts["low"],
         "total": len(findings),
+        "unfixed_critical": unfixed["critical"],
+        "unfixed_high": unfixed["high"],
         "reboot_required": bool(reboot.get("required")),
         "reason": record["reason"],
         "first": (

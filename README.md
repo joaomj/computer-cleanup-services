@@ -123,7 +123,8 @@ On macOS, replace `linux-cleanup-service` with `macos-cleanup-service`.
 A dry run can create the private state directory and lock file.
 
 The shell line reports high or critical security findings and a required
-reboot. Other cleanup details remain in the JSON output.
+reboot. It counts findings with a fix separately from findings with no fix yet.
+Other cleanup details remain in the JSON output.
 
 ## Security Monitoring
 
@@ -131,17 +132,19 @@ The daily pass checks these sources after package upgrades:
 
 - Ubuntu OS packages and the kernel with Canonical OVAL and OpenSCAP. It
   reports installed packages affected by known CVEs, including CVEs without a
-  published fix.
+  published fix. Severity is Ubuntu's priority for the CVE, not its CVSS score.
 - macOS pending Apple security updates with `softwareupdate --list`.
 - Lockfiles of installed tools under the home directory with OSV.
   `SECURITY_SCAN_IGNORE` skips paths; it skips `PROJECT_ROOT` by default
-  because projects are scanned by their own CI.
+  because projects are scanned by their own CI. It also skips caches and
+  backups, such as `~/.npm` and directories named `backups`.
 - Homebrew formulae on macOS with `brew vulns`.
 
 The pass records findings at or above `SECURITY_MIN_SEVERITY` (default `high`)
 in `security.json`. It also records whether a reboot is required to activate an
 installed kernel or other update. The shell line shows a warning when the last
-pass found a high or critical issue, or when a reboot is required.
+pass found a high or critical issue, or when a reboot is required. For example:
+`security: 1 high fixable (CVE-2026-12345 openssl); 9 high with no fix yet`.
 
 The scanner reports findings. It does not upgrade dependencies, install
 Apple updates, or remove affected packages.

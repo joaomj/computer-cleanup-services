@@ -158,9 +158,17 @@ def _download_feed(url: str, target: Path, timeout: int) -> str | None:
                     pass
 
 
-def _parse_definitions(path: Path) -> dict[str, dict[str, Any]]:
-    """Map OVAL definition IDs to CVE metadata without loading the full tree."""
+def _parse_definitions(
+    path: Path,
+) -> tuple[dict[str, dict[str, Any]], dict[str, tuple[str | None, bool]]]:
+    """Map definition IDs to CVE metadata and test IDs to (package, fixed).
+
+    A test is "fixed" when Canonical released a fix for it: its criterion
+    comment says the package "has been fixed". Other tests only detect the
+    package, so a match on them means Ubuntu has no fix yet.
+    """
     definitions: dict[str, dict[str, Any]] = {}
+    tests: dict[str, tuple[str | None, bool]] = {}
     try:
         with path.open("rb") as handle:
             events = ET.iterparse(handle, events=("end",))
@@ -201,17 +209,28 @@ def _parse_definitions(path: Path) -> dict[str, dict[str, Any]]:
                     elif name == "severity" and child.text and not cvss_severity:
                         cvss_severity = child.text.strip()
                     elif name == "criterion":
-                        package = _comment_package(child.get("comment", ""))
+                        comment = child.get("comment", "")
+                        package = _comment_package(comment)
                         if package:
                             packages.add(package)
+                        test_ref = child.get("test_ref")
+                        if test_ref:
+                            tests[test_ref] = (package, "has been fixed" in comment)
                 try:
                     cvss = float(cvss_text) if cvss_text else None
                 except ValueError:
                     cvss = None
+                # Ubuntu's priority rates the CVE as shipped in Ubuntu; CVSS
+                # rates it in isolation and is only a fallback.
                 severity = (
-                    cvss_severity.lower()
-                    if cvss_severity.lower() in {"critical", "high", "medium", "low"}
-                    else severity_from_cvss(cvss) or _priority_severity(priority) or "unknown"
+                    _priority_severity(priority)
+                    or (
+                        cvss_severity.lower()
+                        if cvss_severity.lower() in {"critical", "high", "medium", "low"}
+                        else None
+                    )
+                    or severity_from_cvss(cvss)
+                    or "unknown"
                 )
                 if cve:
                     definitions[element.get("id", "")] = {
@@ -225,13 +244,13 @@ def _parse_definitions(path: Path) -> dict[str, dict[str, Any]]:
                 element.clear()
     except (OSError, ET.ParseError) as error:
         raise RuntimeError(f"could not parse OVAL definitions in {path}: {error}") from error
-    return definitions
+    return definitions, tests
 
 
 def _parse_results(path: Path) -> dict[str, set[str]]:
-    """Return true vulnerability definitions and their matched packages."""
+    """Return true vulnerability definitions and their true test IDs."""
     vulnerable: dict[str, set[str]] = {}
-    packages: set[str] = set()
+    matched: set[str] = set()
     result_value = ""
     try:
         with path.open("rb") as handle:
@@ -239,10 +258,8 @@ def _parse_results(path: Path) -> dict[str, set[str]]:
             for _, element in events:
                 name = _local_name(element.tag)
                 if name == "criterion":
-                    if element.get("result") == "true":
-                        package = _comment_package(element.get("comment", ""))
-                        if package:
-                            packages.add(package)
+                    if element.get("result") == "true" and element.get("test_ref"):
+                        matched.add(element.get("test_ref", ""))
                     continue
                 if name == "result":
                     result_value = (element.text or "").strip()
@@ -252,8 +269,8 @@ def _parse_results(path: Path) -> dict[str, set[str]]:
                 if element.get("result") == "true" or result_value == "true":
                     definition_id = element.get("definition_id") or element.get("id", "")
                     if definition_id:
-                        vulnerable[definition_id] = set(packages)
-                packages.clear()
+                        vulnerable[definition_id] = set(matched)
+                matched.clear()
                 result_value = ""
                 element.clear()
     except (OSError, ET.ParseError) as error:
@@ -310,14 +327,18 @@ def scan_ubuntu(config: Config) -> dict[str, Any]:
             "findings": [],
             "warnings": warnings,
         }
-    definitions = _parse_definitions(xml_path)
+    definitions, tests = _parse_definitions(xml_path)
     vulnerable = _parse_results(results_path)
     merged: dict[str, dict[str, Any]] = {}
-    for definition_id, matched in sorted(vulnerable.items()):
+    for definition_id, test_refs in sorted(vulnerable.items()):
         meta = definitions.get(definition_id)
         if meta is None:
             continue
-        affected = sorted(matched) or list(meta["packages"])
+        matched = [tests[ref] for ref in test_refs if ref in tests]
+        affected = sorted({package for package, _ in matched if package}) or list(
+            meta["packages"]
+        )
+        fix_available = any(fixed for _, fixed in matched)
         finding = merged.get(meta["id"])
         if finding is None:
             merged[meta["id"]] = {
@@ -329,9 +350,11 @@ def scan_ubuntu(config: Config) -> dict[str, Any]:
                 "priority": meta["priority"],
                 "summary": meta["title"],
                 "packages": affected,
+                "fix_available": fix_available,
             }
             continue
         finding["packages"] = sorted(set(finding["packages"]) | set(affected))
+        finding["fix_available"] = finding["fix_available"] or fix_available
     findings = list(merged.values())
     installed = _installed_source_packages(config)
     if installed:

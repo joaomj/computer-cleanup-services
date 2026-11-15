@@ -145,29 +145,41 @@ def security_line(status: dict[str, Any]) -> str | None:
     state = str(security.get("status", "unknown"))
     if state in {"disabled", "dry-run", "unsupported", "unavailable"}:
         return None
-    critical = int(security.get("critical") or 0)
-    high = int(security.get("high") or 0)
+    unfixed_critical = int(security.get("unfixed_critical") or 0)
+    unfixed_high = int(security.get("unfixed_high") or 0)
+    critical = int(security.get("critical") or 0) - unfixed_critical
+    high = int(security.get("high") or 0) - unfixed_high
     # A reboot since the scan activated whatever the scan was waiting for.
     reboot = bool(security.get("reboot_required")) and not finished_before_boot(status)
     if state == "failed":
         reason = str(security.get("reason") or "security check failed")
         return f"security check failed: {reason[:120]}"
-    if not critical and not high and not reboot:
+    if not (critical or high or unfixed_critical or unfixed_high or reboot):
         return None
-    parts: list[str] = []
-    if critical:
-        parts.append(f"{critical} critical")
-    if high:
-        parts.append(f"{high} high")
-    text = "security: " + ", ".join(parts) if parts else "security: reboot required"
-    first = security.get("first")
-    if isinstance(first, dict) and first.get("id"):
-        text += f" ({first['id']}"
-        if first.get("package"):
-            text += f" {first['package']}"
-        text += ")"
-    if reboot and parts:
-        text += "; reboot required"
+    fixable = [
+        f"{count} {label}" for count, label in ((critical, "critical"), (high, "high")) if count
+    ]
+    unfixed = [
+        f"{count} {label}"
+        for count, label in ((unfixed_critical, "critical"), (unfixed_high, "high"))
+        if count
+    ]
+    sections: list[str] = []
+    if fixable:
+        # The scan sorts fixable findings first, so "first" names one of them.
+        text = ", ".join(fixable) + " fixable"
+        first = security.get("first")
+        if isinstance(first, dict) and first.get("id"):
+            text += f" ({first['id']}"
+            if first.get("package"):
+                text += f" {first['package']}"
+            text += ")"
+        sections.append(text)
+    if unfixed:
+        sections.append(", ".join(unfixed) + " with no fix yet")
+    if reboot:
+        sections.append("reboot required")
+    text = "security: " + "; ".join(sections)
     if state == "partial":
         text += " (partial)"
     return text
