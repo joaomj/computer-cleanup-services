@@ -19,6 +19,7 @@ sys.path.insert(0, str(SRC))
 import status
 from cleanup import execute
 from config import SERVICE_NAME, load_config
+from state import cleanup_lock
 
 
 class ShellStatusTest(unittest.TestCase):
@@ -33,7 +34,7 @@ class ShellStatusTest(unittest.TestCase):
         os.environ["XDG_CONFIG_HOME"] = str(config_home)
         return load_config()
 
-    def render_with(self, record: dict | None) -> str | None:
+    def render_with(self, record: dict | None, lock_held: bool = False) -> str | None:
         """Render render_shell against a temporary status record."""
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -44,7 +45,10 @@ class ShellStatusTest(unittest.TestCase):
                     (Path(config.state_dir) / "status.json").write_text(
                         json.dumps(record), encoding="utf-8"
                     )
-                with patch.object(status, "service_is_active", return_value=True):
+                if not lock_held:
+                    return status.render_shell(config)
+                with cleanup_lock(config) as acquired:
+                    self.assertTrue(acquired)
                     return status.render_shell(config)
             finally:
                 for key, value in original.items():
@@ -60,11 +64,17 @@ class ShellStatusTest(unittest.TestCase):
         self.assertIsNone(
             self.render_with({"status": "warning", "warnings": ["something aged"]})
         )
-        self.assertIsNone(self.render_with({"status": "running"}))
+        self.assertIsNone(self.render_with({"status": "running"}, lock_held=True))
         failed = self.render_with({"status": "failed", "errors": ["disk blew up"]})
         self.assertIsNotNone(failed)
         self.assertIn("failed", failed)
         self.assertIn("disk blew up", failed)
+
+    def test_running_without_a_runner_is_failed(self) -> None:
+        """A "running" record whose cleanup lock is free means the run died."""
+        line = self.render_with({"status": "running"})
+        self.assertIsNotNone(line)
+        self.assertIn("cleanup stopped before it wrote a final result", line)
 
     def test_failed_line_hides_other_os_tasks(self) -> None:
         """A macOS failure never mentions APT/Snap/journal, and vice versa."""

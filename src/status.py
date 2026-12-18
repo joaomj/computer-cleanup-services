@@ -4,20 +4,14 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
-import time
 from datetime import datetime
 from typing import Any
 
 from config import Config, format_bytes, load_config
+from state import cleanup_lock
 
 
-SERVICE_LABEL = (
-    "com.user.macos-cleanup-service"
-    if sys.platform == "darwin"
-    else "linux-cleanup.service"
-)
 SHELL_PREFIX = "[macos-cleanup]" if sys.platform == "darwin" else "[linux-cleanup]"
 
 # Updater fields are platform-specific: Homebrew exists only on macOS, while
@@ -59,43 +53,6 @@ def read_status(config: Config) -> dict[str, Any] | None:
         return None
     except json.JSONDecodeError:
         return {"status": "failed", "errors": ["status file is invalid"]}
-
-
-def service_is_active() -> bool:
-    """Return whether the service unit is active."""
-    if sys.platform == "darwin":
-        return _service_is_active_macos()
-    return _service_is_active_linux()
-
-
-def _service_is_active_linux() -> bool:
-    """Check the systemd user service on Linux."""
-    try:
-        result = subprocess.run(
-            ["systemctl", "--user", "is-active", SERVICE_LABEL],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return result.stdout.strip() in {"active", "activating"}
-
-
-def _service_is_active_macos() -> bool:
-    """Check launchd job on macOS."""
-    try:
-        result = subprocess.run(
-            ["launchctl", "list", SERVICE_LABEL],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return result.returncode == 0 and SERVICE_LABEL in result.stdout
 
 
 def format_value(status: dict[str, Any], key: str) -> str:
@@ -198,11 +155,11 @@ def render_shell(config: Config) -> str | None:
         return None
     state = str(status.get("status", "unknown"))
     if state == "running":
-        if service_is_active():
-            return None
-        for _ in range(10):
-            time.sleep(0.2)
-            if service_is_active():
+        # Every runner (launchd, systemd, a root daemon, a manual run) holds
+        # the cleanup lock from before "running" is written until the final
+        # result is, so a free lock means the run died.
+        with cleanup_lock(config) as acquired:
+            if not acquired:
                 return None
         state = "failed"
         status.setdefault("errors", []).append(
