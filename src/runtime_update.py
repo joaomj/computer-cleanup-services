@@ -32,7 +32,7 @@ NODE_RELEASE_INDEX_URL = "https://nodejs.org/dist/index.tab"
 NODE_RELEASE_KEYRING_URL = (
     "https://github.com/nodejs/release-keys/raw/HEAD/gpg/pubring.kbx"
 )
-BUN_RELEASES_URL = "https://api.github.com/repos/oven-sh/bun/releases?per_page=100"
+BUN_REPO = "oven-sh/bun"
 NODE_ARCHIVE_TEMPLATE = "node-v{version}-{suffix}.tar.xz"
 # Per-platform asset coordinates: (sys.platform, machine) -> Node index.tab
 # file token, Node archive suffix, Bun archive name, Bun inner binary path.
@@ -59,6 +59,46 @@ def _platform_assets() -> tuple[str, str, str, str]:
 
 def _supported_platform() -> bool:
     return (sys.platform, platform.machine().lower()) in PLATFORM_ASSETS
+
+
+def _github_latest_tag(repo: str, timeout: int) -> str:
+    """Resolve a repository's latest stable release tag without the API.
+
+    The unauthenticated GitHub API quota is shared per egress IP, so daily
+    passes use the web redirect instead. Returns the tag name.
+    """
+    url = f"https://github.com/{repo}/releases/latest"
+    request = Request(
+        url,
+        method="HEAD",
+        headers={"User-Agent": "computer-cleanup-service/1"},
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:  # noqa: S310
+            final = response.geturl()
+    except (HTTPError, URLError, OSError, ValueError) as error:
+        raise RuntimeUpdateError(f"latest release lookup failed for {repo}: {error}") from error
+    match = re.search(r"/tag/([^/]+)$", final)
+    if not match:
+        raise RuntimeUpdateError(f"latest release lookup for {repo} did not resolve to a tag")
+    return match.group(1)
+
+
+def _github_tag_published(repo: str, tag: str, config: Config) -> datetime:
+    """Find a release tag's date in the repository's Atom feed."""
+    raw = _request_bytes(
+        f"https://github.com/{repo}/releases.atom",
+        config.runtime_network_timeout_seconds,
+        MAX_METADATA_BYTES,
+    )
+    try:
+        feed = raw.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise RuntimeUpdateError(f"{repo} release feed is not UTF-8") from error
+    match = re.search(rf"{re.escape(tag)}</id>\s*<updated>([^<]+)</updated>", feed)
+    if not match:
+        raise RuntimeUpdateError(f"no release date for {repo} tag {tag}")
+    return parse_release_timestamp(match.group(1))
 
 
 class RuntimeUpdateError(RuntimeError):
@@ -189,7 +229,10 @@ def discover_node_release(config: Config) -> Release:
         fields = row.split("\t")
         if len(fields) <= max(columns.values()):
             continue
-        version = parse_version(fields[version_column])
+        try:
+            version = parse_version(fields[version_column])
+        except RuntimeUpdateError:
+            continue  # alpha/nightly rows share the index; only stable releases count
         if version.major != config.runtime_node_major or fields[lts_column] == "-":
             continue
         if node_token not in fields[files_column].split(","):
@@ -215,56 +258,25 @@ def discover_node_release(config: Config) -> Release:
 
 
 def discover_bun_release(config: Config) -> Release:
-    """Find the newest stable Bun release with the required platform asset."""
+    """Find the newest stable Bun release for this platform."""
     _node_token, _node_suffix, bun_archive, _bun_inner = _platform_assets()
-    raw = _request_bytes(
-        BUN_RELEASES_URL, config.runtime_network_timeout_seconds, MAX_METADATA_BYTES
-    )
+    tag = _github_latest_tag(BUN_REPO, config.runtime_network_timeout_seconds)
+    if not tag.startswith("bun-v"):
+        raise RuntimeUpdateError(f"unexpected Bun release tag: {tag}")
     try:
-        releases = json.loads(raw)
-    except json.JSONDecodeError as error:
-        raise RuntimeUpdateError("Bun release metadata is not valid JSON") from error
-    if not isinstance(releases, list):
-        raise RuntimeUpdateError("Bun release metadata is not a list")
-
-    candidates: list[Release] = []
-    for item in releases:
-        if not isinstance(item, dict) or item.get("draft") or item.get("prerelease"):
-            continue
-        tag = item.get("tag_name")
-        published_at = item.get("published_at")
-        assets = item.get("assets")
-        if (
-            not isinstance(tag, str)
-            or not tag.startswith("bun-v")
-            or not isinstance(published_at, str)
-        ):
-            continue
-        if not isinstance(assets, list) or not any(
-            isinstance(asset, dict) and asset.get("name") == bun_archive
-            for asset in assets
-        ):
-            continue
-        try:
-            version = parse_version(tag.removeprefix("bun-"))
-        except RuntimeUpdateError:
-            continue
-        base_url = f"https://github.com/oven-sh/bun/releases/download/{tag}"
-        candidates.append(
-            Release(
-                version=version,
-                published_at=parse_release_timestamp(published_at),
-                archive_name=bun_archive,
-                archive_url=f"{base_url}/{bun_archive}",
-                manifest_url=f"{base_url}/SHASUMS256.txt.asc",
-                kind="bun",
-            )
-        )
-    if not candidates:
-        raise RuntimeUpdateError(
-            "no stable Bun release with the required platform asset found"
-        )
-    return max(candidates, key=lambda release: release.version)
+        version = parse_version(tag.removeprefix("bun-"))
+    except RuntimeUpdateError as error:
+        raise RuntimeUpdateError(f"unsupported Bun release tag: {tag}") from error
+    published_at = _github_tag_published(BUN_REPO, tag, config)
+    base_url = f"https://github.com/{BUN_REPO}/releases/download/{tag}"
+    return Release(
+        version=version,
+        published_at=published_at,
+        archive_name=bun_archive,
+        archive_url=f"{base_url}/{bun_archive}",
+        manifest_url=f"{base_url}/SHASUMS256.txt.asc",
+        kind="bun",
+    )
 
 
 def _find_tool(config: Config, name: str, configured: Path | None) -> Path:

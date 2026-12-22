@@ -33,6 +33,8 @@ from runtime_update import (
     RuntimeUpdateError,
     Version,
     _find_tool,
+    _github_latest_tag,
+    _github_tag_published,
     _make_read_only,
     _request_bytes,
     _restore_links,
@@ -134,8 +136,8 @@ def _eligible(published: datetime | None, config: Config, now: datetime) -> bool
     )
 
 
-def _fetch_json(url: str, config: Config) -> Any:
-    return json.loads(_request_bytes(url, config.runtime_network_timeout_seconds, MAX_METADATA_BYTES))
+def _fetch_json(url: str, config: Config, maximum: int = MAX_METADATA_BYTES) -> Any:
+    return json.loads(_request_bytes(url, config.runtime_network_timeout_seconds, maximum))
 
 
 def _download(url: str, path: Path, config: Config) -> Path:
@@ -157,31 +159,18 @@ def _sums_hash(text: str, archive_name: str) -> str:
 
 
 def _github_candidate(config: Config, now: datetime, tool: Tool) -> Candidate:
-    data = _fetch_json(
-        f"https://api.github.com/repos/{tool.repo}/releases?per_page=20", config
-    )
-    if not isinstance(data, list):
-        raise BinaryUpdateError(f"{tool.repo}: release metadata is not a list")
-    for item in data:
-        if not isinstance(item, dict) or item.get("draft") or item.get("prerelease"):
-            continue
-        tag = item.get("tag_name")
-        published = item.get("published_at")
-        if not isinstance(tag, str) or not isinstance(published, str):
-            continue
-        try:
-            version = tool.version_of(tag)
-        except RuntimeUpdateError:
-            continue
-        published_at = parse_release_timestamp(published)
-        if _eligible(published_at, config, now):
-            assets = {
-                a["name"]: a["browser_download_url"]
-                for a in item.get("assets", [])
-                if isinstance(a, dict) and "name" in a and "browser_download_url" in a
-            }
-            return Candidate(version, published_at, {"assets": assets, "tag": tag})
-    raise BinaryUpdateError(f"{tool.repo}: no release older than the minimum age")
+    """Latest stable GitHub release for a tool, via redirect + Atom feed.
+
+    Eligibility (minimum release age) is decided by the caller so a too-new
+    release reports as waiting instead of failing.
+    """
+    tag = _github_latest_tag(tool.repo, config.runtime_network_timeout_seconds)
+    try:
+        version = tool.version_of(tag)
+    except RuntimeUpdateError as error:
+        raise BinaryUpdateError(f"{tool.repo}: unsupported release tag {tag}") from error
+    published_at = _github_tag_published(tool.repo, tag, config)
+    return Candidate(version, published_at, {"tag": tag})
 
 
 def _managed_version(link: Path, tool: Tool, config: Config) -> Version | None:
@@ -257,28 +246,32 @@ def _candidate_archive(config: Config, now: datetime, tool: Tool) -> Candidate:
 def _install_archive(config: Config, tool: Tool, cand: Candidate) -> None:
     ver = cand.version.text
     asset_name = tool.asset_template.format(v=ver, version=ver)
-    assets = cand.payload.get("assets", {})
-    url = assets.get(asset_name)
-    if not url:
-        raise BinaryUpdateError(f"{tool.name}: asset {asset_name} not in release")
+    tag = cand.payload.get("tag", tool.tag_for(cand.version))
+    base = f"https://github.com/{tool.repo}/releases/download/{tag}"
+    url = f"{base}/{asset_name}"
     bin_dir = config.runtime_bin_dir
     final = config.runtime_install_root / f"{tool.name}-{ver}"
     with tempfile.TemporaryDirectory(prefix=f".{tool.name}-{ver}-", dir=config.runtime_install_root) as work:
         work_dir = Path(work)
         archive = _download(url, work_dir / asset_name, config)
+        def _meta(url: str) -> str:
+            return _request_bytes(url, config.runtime_network_timeout_seconds,
+                                  MAX_METADATA_BYTES).decode()
         if tool.checksum == "asset-sha256":
-            _verify(archive, _request_bytes(assets[asset_name + ".sha256"],
-                    config.runtime_network_timeout_seconds, MAX_METADATA_BYTES).decode().split()[0], asset_name)
+            _verify(archive, _meta(url + ".sha256").split()[0], asset_name)
         elif tool.checksum == "asset-sha256sum":
-            _verify(archive, _sums_hash(_request_bytes(assets[asset_name + ".sha256sum"],
-                    config.runtime_network_timeout_seconds, MAX_METADATA_BYTES).decode(), asset_name), asset_name)
+            _verify(archive, _sums_hash(_meta(url + ".sha256sum"), asset_name), asset_name)
         elif tool.checksum == "sums-txt":
-            sums_url = assets.get("sha256sum.txt") or next(
-                (u for n, u in assets.items() if n.endswith("_checksums.txt")), None)
-            if not sums_url:
+            sums_text = None
+            for sums_url in (f"{base}/sha256sum.txt", f"{base}/gh_{ver}_checksums.txt"):
+                try:
+                    sums_text = _meta(sums_url)
+                    break
+                except RuntimeUpdateError:
+                    continue
+            if sums_text is None:
                 raise BinaryUpdateError(f"{tool.name}: no checksum manifest in release")
-            _verify(archive, _sums_hash(_request_bytes(sums_url,
-                    config.runtime_network_timeout_seconds, MAX_METADATA_BYTES).decode(), asset_name), asset_name)
+            _verify(archive, _sums_hash(sums_text, asset_name), asset_name)
         elif tool.checksum:
             raise BinaryUpdateError(f"{tool.name}: unknown checksum mode {tool.checksum}")
         staged = work_dir / "staged"
@@ -466,7 +459,8 @@ def _install_uv_tool(config: Config, tool: Tool, cand: Candidate) -> None:
 
 
 def _candidate_npm(config: Config, now: datetime, tool: Tool) -> Candidate:
-    data = _fetch_json(f"https://registry.npmjs.org/{tool.package}", config)
+    data = _fetch_json(f"https://registry.npmjs.org/{tool.package}", config,
+                       maximum=64 * 1024 * 1024)
     latest = data["dist-tags"]["latest"]
     published = parse_release_timestamp(data["time"][latest])
     return Candidate(parse_version(latest), published, {})

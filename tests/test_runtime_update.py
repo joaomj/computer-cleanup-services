@@ -166,6 +166,7 @@ class RuntimeUpdateTest(unittest.TestCase):
         config = self._config_with_env("RUNTIME_NODE_MAJOR=24\n")
         index = (
             "version\tdate\tfiles\tnpm\tv8\tuv\tzlib\topenssl\tmodules\tlts\tsecurity\n"
+            "v25.0.0-alpha.0\t2026-12-01\tlinux-x64,osx-arm64-tar,src\t11.6.0\t13.6\t0.0\t1.3.1\t3.5\t137\t-\t-\n"
             "v24.5.0\t2026-08-10\tlinux-x64,osx-arm64-tar,src\t11.6.0\t13.6\t0.0\t1.3.1\t3.5\t137\tKryptonite\t-\n"
             "v24.4.0\t2026-07-20\tlinux-x64,osx-arm64-tar,src\t11.5.0\t13.6\t0.0\t1.3.1\t3.5\t137\tKryptonite\t-\n"
         ).encode()
@@ -180,30 +181,20 @@ class RuntimeUpdateTest(unittest.TestCase):
         self.assertEqual(release.bundled_npm, "11.6.0")
 
     def test_bun_discovery_uses_linux_asset(self) -> None:
-        import json as json_module
-
         import runtime_update
 
         config = self._config_with_env()
-        payload = json_module.dumps(
-            [
-                {
-                    "tag_name": "bun-v1.5.0",
-                    "published_at": "2026-08-01T00:00:00Z",
-                    "draft": False,
-                    "prerelease": False,
-                    "assets": [{"name": "bun-linux-x64.zip"}],
-                }
-            ]
-        ).encode()
+        published = parse_release_timestamp("2026-08-01T00:00:00Z")
         with (
             mock.patch.object(runtime_update.sys, "platform", "linux"),
             mock.patch.object(runtime_update.platform, "machine", return_value="x86_64"),
-            mock.patch.object(runtime_update, "_request_bytes", return_value=payload),
+            mock.patch.object(runtime_update, "_github_latest_tag", return_value="bun-v1.5.0"),
+            mock.patch.object(runtime_update, "_github_tag_published", return_value=published),
         ):
             release = discover_bun_release(config)
         self.assertEqual(release.archive_name, "bun-linux-x64.zip")
         self.assertEqual(release.version, Version(1, 5, 0))
+        self.assertEqual(release.published_at, published)
 
     def test_runtime_updates_run_on_linux_when_enabled(self) -> None:
         import runtime_update
