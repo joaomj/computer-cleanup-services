@@ -113,5 +113,15 @@ class BinaryUpdatesTest(unittest.TestCase):
         self.assertTrue(any("unknown tool" in w for w in result["warnings"]))
 
 
+    def test_major_jump_is_blocked(self) -> None:
+        config = self._config()
+        self._managed_gh(config)
+        published = datetime.now(timezone.utc) - timedelta(days=30)
+        candidate = Candidate(Version(3, 0, 0), published, {})
+        with mock.patch.object(binary_updates, "_github_candidate", return_value=candidate):
+            result = _update_tool(config, datetime.now(timezone.utc), True, TOOLS["gh"])
+        self.assertEqual(result["status"], "blocked-major")
+        self.assertEqual(result["available"], "3.0.0")
+
 if __name__ == "__main__":
     unittest.main()

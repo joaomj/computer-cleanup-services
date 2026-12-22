@@ -198,7 +198,8 @@ available. Managed tools: `uv`, `python` (the configured uv track only),
 `snowflake-cli`, `dbt`, `yarn`, `pnpm`, `gh`, `terraform`, `kubectl`, `helm`,
 `ripgrep`, `jq`, `pass-cli`, `aws-cli`. The Python, Snowflake CLI, and dbt
 entries are updated through uv; Yarn and pnpm through an npm global install
-under the install root.
+under the install root. Major-version jumps are never applied automatically
+(they report `blocked-major`); install those by hand.
 
 | Setting | Default |
 | --- | --- |

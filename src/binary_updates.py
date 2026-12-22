@@ -590,6 +590,9 @@ def _update_tool(config: Config, now: datetime, dry_run: bool, tool: Tool) -> di
             updated = _current(config, tool)
             result["current"] = updated.text if updated else result["current"]
         return result
+    if current is not None and cand.version.major != current.major:
+        result["status"] = "blocked-major"
+        return result
     if current is not None and cand.version <= current:
         result["status"] = "current"
         return result
