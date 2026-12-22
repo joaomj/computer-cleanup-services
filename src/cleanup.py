@@ -34,6 +34,7 @@ from common import (
 from config import Config, format_bytes
 from high_risk import discover
 from kernel_update import check_kernel_update
+from binary_updates import update_binaries
 from runtime_update import update_runtimes
 from security import scan_security
 from state import write_json
@@ -540,6 +541,9 @@ def execute(config: Config, dry_run: bool) -> dict[str, Any]:
     runtime_result = update_runtimes(config, now, dry_run)
     result["runtime_updates"] = runtime_result
     warnings.extend(runtime_result["warnings"])
+    binary_result = update_binaries(config, now, dry_run)
+    result["binary_updates"] = binary_result
+    warnings.extend(binary_result["warnings"])
     if sys.platform == "darwin":
         result["homebrew_updates"] = update_homebrew(
             config, now, warnings, skipped, dry_run

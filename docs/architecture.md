@@ -9,7 +9,8 @@ The installed service names remain platform-specific.
   +--> systemd user service / launchd user job
          +--> maintenance.py (daily pass, once per day)
                 +--> APT/Snap on Linux or Homebrew on macOS
-                +--> optional verified Node.js/Bun upgrades on macOS
+                +--> optional verified Node.js/Bun upgrades (supported platforms)
+                +--> optional standalone binary updates on Linux (opt-in per tool)
                 +--> security scan -> security.json
                 +--> low-risk cleanup, no prompt (caches, temp, tool caches)
                 +--> high-risk discovery -> pending-review.json
@@ -46,6 +47,7 @@ interactive shell, when pending-review.json exists
 - `decisions.py` records decisions and the pending-review list.
 - `common.py` owns commands, the process-reference check, and tree inspection.
 - `runtime_update.py` verifies and installs optional runtime upgrades.
+- `binary_updates.py` verifies and installs opted-in standalone binaries on Linux.
 - `state.py` owns the process lock and atomic private state writes.
 - `kernel_update.py` finds a waiting kernel update and installs it only after
   the user agrees in a terminal.

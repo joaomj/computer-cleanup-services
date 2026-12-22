@@ -36,7 +36,7 @@ Alternatively, edit the flags below. Every cleanup flag defaults to `true`.
 | `APT_CACHE_CLEANUP_ENABLED` | Clear downloaded APT packages on Linux. | None. |
 | `JOURNAL_CLEANUP_ENABLED` | Vacuum oversized journals on Linux. | None. |
 | `BREW_CLEANUP_ENABLED` | Remove old Homebrew versions and downloads on macOS. | None. |
-| `RUNTIME_UPDATES_ENABLED` | Update verified Node.js and Bun on macOS. | None. |
+| `RUNTIME_UPDATES_ENABLED` | Update verified Node.js and Bun (supported platforms: macOS Apple Silicon/Intel, Linux x86_64/aarch64). | None. |
 
 `SUDO_TASKS_ENABLED` (default `true`) controls APT, Snap, APT cache, and system
 journal tasks on Linux. Set it to `false` for accounts without the scoped sudo rule.
@@ -168,11 +168,11 @@ before enabling cleanup; application layouts can differ.
 
 ## Optional Runtime Upgrades
 
-The optional Node.js and Bun updater currently supports Apple Silicon macOS.
-Runtime upgrades are disabled until selected. Once enabled, they run in the
-daily pass. Node.js stays on the configured major line; Bun uses
-stable releases. The updater checks signed manifests, archive hashes, and
-runtime versions before changing links.
+The optional Node.js and Bun updater supports Apple Silicon and Intel macOS and
+Linux x86_64/aarch64. Runtime upgrades are disabled until selected. Once
+enabled, they run in the daily pass. Node.js stays on the configured major
+line; Bun uses stable releases. The updater checks signed manifests, archive
+hashes, and runtime versions before changing links.
 
 | Setting | Default |
 | --- | --- |
@@ -186,3 +186,21 @@ runtime versions before changing links.
 
 Ensure the runtime binary directory is on your shell's `PATH` if you want to
 use these installations. Existing runtime versions remain available for rollback.
+
+## Optional Standalone Binaries (Linux)
+
+On Linux, accounts that keep standalone tools under `~/.local/opt` can have the
+daily pass update them too. This is disabled until selected. A tool is managed
+only when its `RUNTIME_BIN_DIR` entry is a symlink into `RUNTIME_INSTALL_ROOT`;
+anything else is reported as `unmanaged` and left alone. Updates use the same
+minimum release age as runtime upgrades and verify publisher checksums where
+available. Managed tools: `uv`, `python` (the configured uv track only),
+`snowflake-cli`, `dbt`, `yarn`, `pnpm`, `gh`, `terraform`, `kubectl`, `helm`,
+`ripgrep`, `jq`, `pass-cli`, `aws-cli`. The Python, Snowflake CLI, and dbt
+entries are updated through uv; Yarn and pnpm through an npm global install
+under the install root.
+
+| Setting | Default |
+| --- | --- |
+| `BINARY_UPDATES_ENABLED` | `false` |
+| `BINARY_UPDATE_TOOLS` | empty (none) |

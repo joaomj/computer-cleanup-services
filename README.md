@@ -47,7 +47,7 @@ that is now in use, recent, tracked by Git, or changed in another way is kept.
   `sudo apt-get install`. Lockfile checks still run without it.
 - Homebrew 7.0 or later on macOS for `brew vulns` checks. The installer
   reports an older Homebrew but does not upgrade it.
-- GnuPG tools and Apple Silicon if you enable verified macOS runtime upgrades.
+- GnuPG tools if you enable verified runtime upgrades in `RUNTIME_UPDATES_ENABLED`.
 
 Linux package upgrades support APT and Snap, not every distribution's package
 manager. Linux installation uses `sudo` and `visudo` for scoped update access.

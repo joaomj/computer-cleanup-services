@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Download and install verified macOS Node.js and Bun runtime releases."""
+"""Download and install verified Node.js and Bun runtime releases."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import stat
@@ -32,12 +33,32 @@ NODE_RELEASE_KEYRING_URL = (
     "https://github.com/nodejs/release-keys/raw/HEAD/gpg/pubring.kbx"
 )
 BUN_RELEASES_URL = "https://api.github.com/repos/oven-sh/bun/releases?per_page=100"
-NODE_ARCHIVE_TEMPLATE = "node-v{version}-darwin-arm64.tar.xz"
-BUN_ARCHIVE_NAME = "bun-darwin-aarch64.zip"
+NODE_ARCHIVE_TEMPLATE = "node-v{version}-{suffix}.tar.xz"
+# Per-platform asset coordinates: (sys.platform, machine) -> Node index.tab
+# file token, Node archive suffix, Bun archive name, Bun inner binary path.
+PLATFORM_ASSETS = {
+    ("darwin", "arm64"): ("osx-arm64-tar", "darwin-arm64", "bun-darwin-aarch64.zip", "bun-darwin-aarch64/bun"),
+    ("darwin", "x86_64"): ("osx-x64-tar", "darwin-x64", "bun-darwin-x64.zip", "bun-darwin-x64/bun"),
+    ("linux", "x86_64"): ("linux-x64", "linux-x64", "bun-linux-x64.zip", "bun-linux-x64/bun"),
+    ("linux", "aarch64"): ("linux-arm64", "linux-arm64", "bun-linux-aarch64.zip", "bun-linux-aarch64/bun"),
+    ("linux", "arm64"): ("linux-arm64", "linux-arm64", "bun-linux-aarch64.zip", "bun-linux-aarch64/bun"),
+}
 MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
 MAX_METADATA_BYTES = 4 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
 VERSION_PATTERN = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+
+
+def _platform_assets() -> tuple[str, str, str, str]:
+    key = (sys.platform, platform.machine().lower())
+    try:
+        return PLATFORM_ASSETS[key]
+    except KeyError as error:
+        raise RuntimeUpdateError(f"unsupported platform: {key[0]}/{key[1]}") from error
+
+
+def _supported_platform() -> bool:
+    return (sys.platform, platform.machine().lower()) in PLATFORM_ASSETS
 
 
 class RuntimeUpdateError(RuntimeError):
@@ -108,7 +129,7 @@ def _request_bytes(url: str, timeout: int, maximum: int) -> bytes:
         url,
         headers={
             "Accept": "application/json, application/octet-stream",
-            "User-Agent": "macos-cleanup-service/1",
+            "User-Agent": "computer-cleanup-service/1",
         },
     )
     try:
@@ -162,6 +183,7 @@ def discover_node_release(config: Config) -> Release:
             "Node release index is missing required columns"
         ) from error
 
+    node_token, node_suffix, _bun_archive, _bun_inner = _platform_assets()
     candidates: list[Release] = []
     for row in rows[1:]:
         fields = row.split("\t")
@@ -170,9 +192,9 @@ def discover_node_release(config: Config) -> Release:
         version = parse_version(fields[version_column])
         if version.major != config.runtime_node_major or fields[lts_column] == "-":
             continue
-        if "osx-arm64-tar" not in fields[files_column].split(","):
+        if node_token not in fields[files_column].split(","):
             continue
-        archive_name = NODE_ARCHIVE_TEMPLATE.format(version=version.text)
+        archive_name = NODE_ARCHIVE_TEMPLATE.format(version=version.text, suffix=node_suffix)
         base_url = f"https://nodejs.org/download/release/v{version.text}"
         candidates.append(
             Release(
@@ -193,7 +215,8 @@ def discover_node_release(config: Config) -> Release:
 
 
 def discover_bun_release(config: Config) -> Release:
-    """Find the newest stable Bun release with the required macOS asset."""
+    """Find the newest stable Bun release with the required platform asset."""
+    _node_token, _node_suffix, bun_archive, _bun_inner = _platform_assets()
     raw = _request_bytes(
         BUN_RELEASES_URL, config.runtime_network_timeout_seconds, MAX_METADATA_BYTES
     )
@@ -218,7 +241,7 @@ def discover_bun_release(config: Config) -> Release:
         ):
             continue
         if not isinstance(assets, list) or not any(
-            isinstance(asset, dict) and asset.get("name") == BUN_ARCHIVE_NAME
+            isinstance(asset, dict) and asset.get("name") == bun_archive
             for asset in assets
         ):
             continue
@@ -231,15 +254,15 @@ def discover_bun_release(config: Config) -> Release:
             Release(
                 version=version,
                 published_at=parse_release_timestamp(published_at),
-                archive_name=BUN_ARCHIVE_NAME,
-                archive_url=f"{base_url}/{BUN_ARCHIVE_NAME}",
+                archive_name=bun_archive,
+                archive_url=f"{base_url}/{bun_archive}",
                 manifest_url=f"{base_url}/SHASUMS256.txt.asc",
                 kind="bun",
             )
         )
     if not candidates:
         raise RuntimeUpdateError(
-            "no stable Bun release with the required macOS asset found"
+            "no stable Bun release with the required platform asset found"
         )
     return max(candidates, key=lambda release: release.version)
 
@@ -454,7 +477,7 @@ def _extract_node_archive(archive: Path, destination: Path, expected_root: str) 
 
 
 def _extract_bun_archive(archive: Path, destination: Path) -> Path:
-    expected = "bun-darwin-aarch64/bun"
+    expected = _platform_assets()[3]
     with zipfile.ZipFile(archive) as bundle:
         try:
             info = bundle.getinfo(expected)
@@ -593,7 +616,9 @@ def _install_release(release: Release, config: Config) -> None:
         extracted.mkdir()
         if release.kind == "node":
             staged = _extract_node_archive(
-                archive, extracted, f"node-v{release.version.text}-darwin-arm64"
+                archive,
+                extracted,
+                f"node-v{release.version.text}-{_platform_assets()[1]}",
             )
             _validate_node(staged, release, config)
         else:
@@ -654,7 +679,7 @@ def update_runtimes(config: Config, now: datetime, dry_run: bool) -> dict[str, A
         "bun": {},
         "warnings": [],
     }
-    if not config.runtime_updates_enabled or sys.platform != "darwin":
+    if not config.runtime_updates_enabled or not _supported_platform():
         return result
     result["status"] = "checked"
     discoveries = (

@@ -212,6 +212,8 @@ class Config:
     runtime_network_timeout_seconds: int
     runtime_gpgv_path: Path | None
     runtime_gpg_path: Path | None
+    binary_updates_enabled: bool
+    binary_tools: tuple[str, ...]
     apt_updates_enabled: bool
     snap_updates_enabled: bool
     sudo_tasks_enabled: bool
@@ -377,6 +379,12 @@ def load_config() -> Config:
         ),
         runtime_gpgv_path=optional_path("RUNTIME_GPGV_PATH"),
         runtime_gpg_path=optional_path("RUNTIME_GPG_PATH"),
+        binary_updates_enabled=enabled("BINARY_UPDATES_ENABLED"),
+        binary_tools=tuple(
+            item.strip()
+            for item in _value(values, "BINARY_UPDATE_TOOLS", "").split(",")
+            if item.strip()
+        ),
         apt_updates_enabled=enabled("APT_UPDATES_ENABLED", "true"),
         snap_updates_enabled=enabled("SNAP_UPDATES_ENABLED", "true"),
         sudo_tasks_enabled=enabled("SUDO_TASKS_ENABLED", "true"),
