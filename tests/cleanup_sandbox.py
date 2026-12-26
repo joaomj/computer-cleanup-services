@@ -32,6 +32,9 @@ BASE_SETTINGS = {
     "HUGGINGFACE_CLEANUP_ENABLED": "false",
     "PROJECT_ARTIFACTS_CLEANUP_ENABLED": "false",
     "DOCKER_PRUNE_ENABLED": "false",
+    # The oscap security scan runs for minutes against the host; these tests
+    # cover cleanup behaviour, not the scanner (which has its own unit tests).
+    "SECURITY_SCAN_ENABLED": "false",
     "TMP_CLEANUP_ENABLED": "false",
     "APT_CACHE_CLEANUP_ENABLED": "false",
     "JOURNAL_CLEANUP_ENABLED": "false",

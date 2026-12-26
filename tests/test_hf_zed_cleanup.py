@@ -187,7 +187,7 @@ class UvPruneReportingTest(unittest.TestCase):
             config, original = make_config(root, home)
             try:
                 cache = Path(config.uv_cache)
-                cache.mkdir(parents=True)
+                cache.mkdir(parents=True, exist_ok=True)
                 (cache / "wheel.bin").write_bytes(b"w" * 4096)
                 with (
                     patch.object(Path, "home", return_value=home),

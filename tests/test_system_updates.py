@@ -141,7 +141,7 @@ printf 'snap %s\\n' "$*" >> "$UPDATE_LOG"
         config = load_config()
         with (
             patch("cleanup.sys.platform", "darwin"),
-            patch("cleanup.shutil.which", return_value="/opt/homebrew/bin/brew"),
+            patch("cleanup.find_brew", return_value="/opt/homebrew/bin/brew"),
             patch("cleanup.run_command", return_value=(0, "", "")) as run,
         ):
             result = cleanup_homebrew(config, [], [], dry_run=False)
@@ -154,7 +154,7 @@ printf 'snap %s\\n' "$*" >> "$UPDATE_LOG"
         warnings: list[str] = []
         with (
             patch("cleanup.sys.platform", "darwin"),
-            patch("cleanup.shutil.which", return_value="/opt/homebrew/bin/brew"),
+            patch("cleanup.find_brew", return_value="/opt/homebrew/bin/brew"),
             patch("cleanup.run_command", return_value=(1, "", "cleanup error")),
         ):
             result = cleanup_homebrew(config, warnings, [], dry_run=False)
